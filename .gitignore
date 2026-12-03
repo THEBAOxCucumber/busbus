@@ -1,0 +1,7 @@
+# GTFS feeds (ใหญ่ ดาวน์โหลดเองแยก)
+*.zip
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.cache/

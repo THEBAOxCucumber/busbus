@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f6feb">
+  <title>ป้ายรถใกล้ฉัน</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>ป้ายรถใกล้ฉัน</h1>
+    <div class="controls">
+      <button id="locate" type="button">📍 ตำแหน่งปัจจุบัน</button>
+      <label>
+        รัศมี
+        <select id="radius">
+          <option value="300">300 ม.</option>
+          <option value="500" selected>500 ม.</option>
+          <option value="1000">1 กม.</option>
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="show-vans"> แสดงจุดขึ้นรถตู้
+      </label>
+    </div>
+    <p class="hint">หรือแตะบนแผนที่เพื่อเลือกจุดที่ต้องการค้นหา</p>
+  </header>
+
+  <div id="map"></div>
+
+  <main>
+    <div id="status" role="status"></div>
+    <ul id="results"></ul>
+  </main>
+
+  <footer>
+    ข้อมูลป้ายและสาย: GTFS นำทาง — สำนักงานนโยบายและแผนการขนส่งและจราจร (สนข.)
+    / Office of Transport and Traffic Policy and Planning, Thailand
+    (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)
+    · ข้อมูลเสริมและแผนที่ © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL)
+    · <span id="data-date"></span>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>
