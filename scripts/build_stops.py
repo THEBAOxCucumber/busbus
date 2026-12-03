@@ -9,7 +9,7 @@
     python scripts/build_stops.py --refresh   # บังคับโหลดใหม่ทั้งสองแหล่ง
 
 ผลลัพธ์:
-  routes: [[short_name, long_name, route_type, color], ...]
+  routes: [[short_name, long_name, route_type, color, [[stop_index ตามลำดับ] ต่อทิศทาง]], ...]
   stops:  [[lat, lon, kind, name, name_en, network, osm_route_ref, [route_index, ...]], ...]
   kind: b = ป้ายรถเมล์/สถานีขนส่ง, r = สถานีรถไฟ/รถไฟฟ้า, f = ท่าเรือ, v = จุดขึ้นรถตู้ (ไม่มีป้าย)
 """
@@ -108,20 +108,50 @@ def load_gtfs(path, bbox):
                                      int(r.get("route_type") or 3), color])
             route_idx[r["route_id"]] = route_key_idx[key]
 
-        trip_route = {t["trip_id"]: route_idx.get(t["route_id"]) for t in _csv(zf, "trips.txt")}
+        trip_route, trip_dir = {}, {}
+        for t in _csv(zf, "trips.txt"):
+            trip_route[t["trip_id"]] = route_idx.get(t["route_id"])
+            trip_dir[t["trip_id"]] = (t.get("direction_id") or "0").strip()
 
         stop_routes = defaultdict(set)
+        trip_stops = defaultdict(list)  # trip_id -> [(stop_sequence, stop_id)]
         for row in _csv(zf, "stop_times.txt"):
             sid = row["stop_id"]
+            ri = trip_route.get(row["trip_id"])
+            if ri is None:
+                continue
+            try:
+                trip_stops[row["trip_id"]].append((int(row["stop_sequence"]), sid))
+            except ValueError:
+                pass
             if sid in stops:
-                ri = trip_route.get(row["trip_id"])
-                if ri is not None:
-                    stop_routes[sid].add(ri)
+                stop_routes[sid].add(ri)
+
+    # ลำดับป้ายของแต่ละสาย แยกตามทิศ (direction_id): ใช้เที่ยวที่มีป้ายมากที่สุดของแต่ละทิศ
+    best_trip = {}  # (route, direction) -> trip_id
+    for tid, seq in trip_stops.items():
+        key = (trip_route[tid], trip_dir.get(tid, "0"))
+        if key not in best_trip or len(seq) > len(trip_stops[best_trip[key]]):
+            best_trip[key] = tid
+
+    def ordered(tid):
+        out = []
+        for _, sid in sorted(trip_stops[tid]):
+            if sid in stops and (not out or out[-1] != sid):  # ตัดป้ายนอกพื้นที่
+                out.append(sid)
+        return out
+
+    patterns = defaultdict(list)  # route -> [[stop_id ตามลำดับ], ...] (ทิศ 0 ก่อน)
+    for (ri, _), tid in sorted(best_trip.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        seq = ordered(tid)
+        if len(seq) >= 2 and seq not in patterns[ri]:
+            patterns[ri].append(seq)
 
     # ตัด route ที่ไม่มีป้ายในพื้นที่ทิ้ง แล้วจัด index ใหม่
     used = sorted({ri for rs in stop_routes.values() for ri in rs})
     remap = {old: new for new, old in enumerate(used)}
-    routes_out = [routes_table[i] for i in used]
+    # route: [short, long, type, color, [[stop_id ตามลำดับ] ต่อทิศ]] — stop_id แปลงเป็น index ตอน finalize
+    routes_out = [routes_table[i] + [patterns.get(i, [])] for i in used]
 
     out = []
     for sid, (lat, lon, raw_name) in stops.items():
@@ -137,7 +167,8 @@ def load_gtfs(path, bbox):
             kind, name, name_en = "v", "", ""
         else:
             kind = "r" if types & RAIL_ROUTE_TYPES else "f" if types & FERRY_ROUTE_TYPES else "b"
-        out.append([round(lat, 5), round(lon, 5), kind, name, name_en, "", "", ris])
+        # ช่องสุดท้าย (stop_id) ใช้ภายในเพื่อผูกกับลำดับป้ายของสาย แล้วตัดทิ้งก่อนเขียนไฟล์
+        out.append([round(lat, 5), round(lon, 5), kind, name, name_en, "", "", ris, sid])
     return routes_out, out
 
 
@@ -179,7 +210,7 @@ def load_osm(pbf, bbox):
         out.append([round(lat, 5), round(lon, 5), kind, name,
                     "" if name_en == name else name_en,
                     tags.get("network") or tags.get("operator") or "",
-                    tags.get("route_ref", ""), []])
+                    tags.get("route_ref", ""), [], None])
     return out
 
 
@@ -218,6 +249,15 @@ def merge(gtfs_stops, osm_stops):
     return merged, added
 
 
+def finalize(routes, stops):
+    """แปลงลำดับ stop_id ของแต่ละสายเป็น index ในรายการ stops แล้วตัด stop_id ทิ้ง"""
+    index = {s[8]: i for i, s in enumerate(stops) if s[8] is not None}
+    for r in routes:
+        r[4] = [[index[sid] for sid in seq] for seq in r[4]]
+    for s in stops:
+        del s[8]
+
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -235,6 +275,7 @@ def main():
     routes, gtfs_stops = load_gtfs(args.gtfs, DEFAULT_BBOX)
     osm_stops = load_osm(args.pbf, DEFAULT_BBOX)
     stops, osm_added = merge(gtfs_stops, osm_stops)
+    finalize(routes, stops)
 
     data = {
         "generated": dt.date.today().isoformat(),
@@ -243,7 +284,7 @@ def main():
             "© OpenStreetMap contributors (ODbL), via Geofabrik",
         ],
         "bbox": DEFAULT_BBOX,
-        "route_fields": ["short_name", "long_name", "route_type", "color"],
+        "route_fields": ["short_name", "long_name", "route_type", "color", "patterns"],
         "routes": routes,
         "stop_fields": ["lat", "lon", "kind", "name", "name_en", "network", "osm_route_ref", "routes"],
         "stops": stops,

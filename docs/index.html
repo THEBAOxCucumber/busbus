@@ -2,47 +2,102 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1f6feb">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1b3a">
   <title>ป้ายรถใกล้ฉัน</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>ป้ายรถใกล้ฉัน</h1>
-    <div class="controls">
-      <button id="locate" type="button">📍 ตำแหน่งปัจจุบัน</button>
-      <label>
-        รัศมี
-        <select id="radius">
-          <option value="300">300 ม.</option>
-          <option value="500" selected>500 ม.</option>
-          <option value="1000">1 กม.</option>
-        </select>
-      </label>
-      <label class="check">
-        <input type="checkbox" id="show-vans"> แสดงจุดขึ้นรถตู้
-      </label>
+  <div class="app">
+    <header class="topbar">
+      <h1>ป้ายรถ</h1>
+      <form id="route-form" class="search" role="search">
+        <svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.3" fill="none" stroke="#1E8E3E" stroke-width="2.3"/><circle cx="10.5" cy="10.5" r="3.4" fill="#FBBF24"/><path d="m15.3 15.3 5.2 5.2" stroke="#1E8E3E" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <input id="route-q" type="search" list="route-list" enterkeyhint="search" autocomplete="off"
+               placeholder="ค้นหาสาย เช่น 8, 2-38, ต.84" aria-label="ค้นหาสาย">
+        <button type="button" id="route-clear" class="icon-btn" aria-label="ล้างการค้นหา" hidden>
+          <svg class="i" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+        <datalist id="route-list"></datalist>
+      </form>
+      <div class="filters" id="filters" role="group" aria-label="ตัวกรอง">
+        <button type="button" class="filter" data-kind="b">รถเมล์</button>
+        <button type="button" class="filter" data-kind="r">รถไฟฟ้า</button>
+        <button type="button" class="filter" data-kind="f">เรือ</button>
+        <button type="button" class="filter" data-kind="v">รถตู้</button>
+        <button type="button" class="filter radius" id="radius">500 ม.</button>
+      </div>
+    </header>
+
+    <div class="stage">
+      <div id="map"></div>
+
+      <div class="fabs" id="fabs">
+        <button type="button" id="locate" class="fab" aria-label="ตำแหน่งปัจจุบัน">
+          <svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#3B82F6"/><path fill="#fff" d="M12 5.3 16.8 17 12 14.3 7.2 17z"/></svg>
+        </button>
+      </div>
+
+      <section class="sheet" id="sheet" aria-live="polite">
+        <button type="button" class="grabber" id="grabber" aria-label="ขยาย/ย่อรายการ"><span></span></button>
+        <div class="sheet-head">
+          <button type="button" id="back" class="icon-btn back" aria-label="ย้อนกลับ" hidden>
+            <svg class="i" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+          </button>
+          <div class="titles">
+            <div class="title" id="sheet-title">ป้ายรถใกล้ฉัน</div>
+            <div class="subtitle" id="sheet-sub"></div>
+          </div>
+          <div class="head-actions" id="head-actions"></div>
+        </div>
+        <div class="sheet-body" id="sheet-body"></div>
+      </section>
     </div>
-    <p class="hint">หรือแตะบนแผนที่เพื่อเลือกจุดที่ต้องการค้นหา</p>
-  </header>
 
-  <div id="map"></div>
+    <nav class="tabbar" role="tablist">
+      <button type="button" class="tab active" id="tab-nearby" role="tab">
+        <svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><path fill="#3B82F6" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z"/><circle cx="12" cy="9" r="2.8" fill="#fff"/></svg>
+        <span>ใกล้ฉัน</span>
+      </button>
+      <button type="button" class="tab" id="tab-plan" role="tab">
+        <svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 13.5V17a2.5 2.5 0 0 0 2.5 2.5h5a2.5 2.5 0 0 0 2.5-2.5v-6" fill="none" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" stroke-dasharray="2.2 2.4"/><path fill="#1E8E3E" d="M6.5 4A3.6 3.6 0 0 0 2.9 7.6c0 2.7 3.6 6.4 3.6 6.4s3.6-3.7 3.6-6.4A3.6 3.6 0 0 0 6.5 4z"/><circle cx="6.5" cy="7.6" r="1.3" fill="#fff"/><path fill="#1E8E3E" d="M16.5 1.5a3.6 3.6 0 0 0-3.6 3.6c0 2.7 3.6 6.4 3.6 6.4s3.6-3.7 3.6-6.4a3.6 3.6 0 0 0-3.6-3.6z"/><circle cx="16.5" cy="5.1" r="1.3" fill="#fff"/></svg>
+        <span>เดินทาง</span>
+      </button>
+      <button type="button" class="tab" id="tab-favs" role="tab">
+        <svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FBBF24" stroke="#FBBF24" stroke-width="1.2" stroke-linejoin="round" d="m12 2.8 2.8 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17l-5.7 3.1 1.2-6.3-4.6-4.4 6.3-.8z"/></svg>
+        <span>ป้ายโปรด <b id="fav-count"></b></span>
+      </button>
+      <button type="button" class="tab" id="tab-about" role="tab">
+        <svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#3B82F6"/><path fill="#fff" d="M16.2 7.8 13.5 13.5 7.8 16.2 10.5 10.5z"/><path fill="#FBBF24" d="M16.2 7.8 10.5 10.5 13.5 13.5z"/></svg>
+        <span>เกี่ยวกับ</span>
+      </button>
+    </nav>
+  </div>
 
-  <main>
-    <div id="status" role="status"></div>
-    <ul id="results"></ul>
-  </main>
-
-  <footer>
-    ข้อมูลป้ายและสาย: GTFS นำทาง — สำนักงานนโยบายและแผนการขนส่งและจราจร (สนข.)
-    / Office of Transport and Traffic Policy and Planning, Thailand
-    (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)
-    · ข้อมูลเสริมและแผนที่ © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL)
-    · <span id="data-date"></span>
-  </footer>
+  <template id="about-tpl">
+    <div class="about">
+      <p>ค้นหาป้ายรถเมล์ สถานีรถไฟฟ้า/รถไฟ ท่าเรือ และจุดขึ้นรถตู้ใน กทม. และปริมณฑล
+         ข้อมูลทั้งหมดอยู่ในแอป ใช้ได้โดยไม่ต้องเรียก API ภายนอก</p>
+      <h3>วิธีใช้</h3>
+      <ul>
+        <li>กดปุ่มลูกศรมุมขวาล่างเพื่อหาป้ายใกล้ตำแหน่งปัจจุบัน หรือแตะบนแผนที่</li>
+        <li>พิมพ์เลขสาย (เลขใหม่หรือเลขเดิม) เพื่อดูเส้นทางและป้ายตามลำดับ</li>
+        <li>แตะเลขสายในหน้าป้ายเพื่อดูเส้นทางของสายนั้น</li>
+        <li>แท็บ "เดินทาง": เลือกต้นทางและปลายทาง (ตำแหน่งปัจจุบัน แตะบนแผนที่ หรือพิมพ์ชื่อป้าย) เพื่อดูสายที่ต้องขึ้นและจุดเปลี่ยนสาย — เวลาเป็นค่าประมาณ ไม่ใช่ตารางเวลาจริง</li>
+        <li>กด ☆ เพื่อเก็บป้ายโปรด (บันทึกในเบราว์เซอร์เครื่องนี้)</li>
+      </ul>
+      <h3>แหล่งข้อมูล</h3>
+      <p>ป้ายและสาย: GTFS นำทาง — สำนักงานนโยบายและแผนการขนส่งและจราจร (สนข.) /
+         Office of Transport and Traffic Policy and Planning, Thailand
+         (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</p>
+      <p>ข้อมูลเสริม: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL)
+         </p>
+      <p class="muted" id="about-date"></p>
+    </div>
+  </template>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
